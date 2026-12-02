@@ -106,60 +106,56 @@ I created this github project because it took me quite a while to work
 out how to configure the errorprone compiler within the context of the
 maven-compiler-plugin's configuration.
 
-The unexpected items had to do with the 2 plexus components that are
-required dependencies of the errorprone compiler. The plexus bits have
-to be added as dependencies of the compiler plugin, not intuitively
-obvious to the casual observer, or at least they weren't at 1st obvious
-to me.
+The plexus `javac-with-errorprone` compiler that this project originally
+used (plexus-compiler-javac-errorprone plus plexus-compiler-api,
+plexus-compiler-manager and plexus-utils as dependencies of the compiler
+plugin) no longer works with current JDKs: it ships its own old javac,
+which rejects `-source/-target 11` with "invalid target release: 11".
+Error Prone is now run the way its documentation recommends, as a javac
+plugin loaded from `annotationProcessorPaths`. On JDK 16 and later javac's
+internals are encapsulated, so the compiler is forked and handed the
+`--add-exports`/`--add-opens` flags Error Prone needs. Those flags are also
+accepted by JDK 11.
 
-[The errorprone compiler's site](http://errorprone.info/)
+[The errorprone compiler's site](https://errorprone.info/)
+([installation notes](https://errorprone.info/docs/installation))
 
-    <properties>
-      <errorprone.compiler.version>2.3.4</errorprone.compiler.version>
-      <java.version>1.8</java.version>
-      <maven.compiler.source>${java.version}</maven.compiler.source>
-      <maven.compiler.target>${java.version}</maven.compiler.target>
-      <maven.version>3.6.3</maven.version>
-      <plexus.compiler.version>2.8.5</plexus.compiler.version>
-      <plexus.utils.version>3.3.0</plexus.utils.version>
-      <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
-      <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
-    </properties>
+    <profile>
+      <id>errorprone</id>
+      <build>
+        <plugins>
+          <plugin>
+            <groupId>org.apache.maven.plugins</groupId>
+            <artifactId>maven-compiler-plugin</artifactId>
+            <configuration>
+              <fork>true</fork>
+              <compilerArgs>
+                <arg>-XDcompilePolicy=simple</arg>
+                <arg>-Xplugin:ErrorProne</arg>
+                <arg>-J--add-exports=jdk.compiler/com.sun.tools.javac.api=ALL-UNNAMED</arg>
+                <arg>-J--add-exports=jdk.compiler/com.sun.tools.javac.file=ALL-UNNAMED</arg>
+                <arg>-J--add-exports=jdk.compiler/com.sun.tools.javac.main=ALL-UNNAMED</arg>
+                <arg>-J--add-exports=jdk.compiler/com.sun.tools.javac.model=ALL-UNNAMED</arg>
+                <arg>-J--add-exports=jdk.compiler/com.sun.tools.javac.parser=ALL-UNNAMED</arg>
+                <arg>-J--add-exports=jdk.compiler/com.sun.tools.javac.processing=ALL-UNNAMED</arg>
+                <arg>-J--add-exports=jdk.compiler/com.sun.tools.javac.tree=ALL-UNNAMED</arg>
+                <arg>-J--add-exports=jdk.compiler/com.sun.tools.javac.util=ALL-UNNAMED</arg>
+                <arg>-J--add-opens=jdk.compiler/com.sun.tools.javac.code=ALL-UNNAMED</arg>
+                <arg>-J--add-opens=jdk.compiler/com.sun.tools.javac.comp=ALL-UNNAMED</arg>
+              </compilerArgs>
+              <annotationProcessorPaths>
+                <path>
+                  <groupId>com.google.errorprone</groupId>
+                  <artifactId>error_prone_core</artifactId>
+                  <version>${errorprone.compiler.version}</version>
+                </path>
+              </annotationProcessorPaths>
+            </configuration>
+          </plugin>
+        </plugins>
+      </build>
+    </profile>
 
-    <plugin>
-        <artifactId>maven-compiler-plugin</artifactId>
-        <version>3.8.1</version>
-        <configuration>
-            <compilerId>javac-with-errorprone</compilerId>
-            <forceJavacCompilerUse>true</forceJavacCompilerUse>
-        </configuration>
-        <dependencies>
-            <dependency>
-                <groupId>org.codehaus.plexus</groupId>
-                <artifactId>plexus-utils</artifactId>
-                <version>${plexus.utils.version}</version>
-            </dependency>
-            <dependency>
-                <groupId>com.google.errorprone</groupId>
-                <artifactId>error_prone_core</artifactId>
-                <version>${errorprone.compiler.version}</version>
-            </dependency>
-            <dependency>
-                <groupId>org.codehaus.plexus</groupId>
-                <artifactId>plexus-compiler-javac-errorprone</artifactId>
-                <version>${plexus.compiler.version}</version>
-            </dependency>
-            <dependency>
-                <groupId>org.codehaus.plexus</groupId>
-                <artifactId>plexus-compiler-api</artifactId>
-                <version>${plexus.compiler.version}</version>
-            </dependency>
-            <dependency>
-                <groupId>org.codehaus.plexus</groupId>
-                <artifactId>plexus-compiler-manager</artifactId>
-                <version>${plexus.compiler.version}</version>
-            </dependency>
-        </dependencies>
-    </plugin>
-
-*versions and compiler plugin configuration current as of 2020-01-30*
+The default (no profile) build uses plain javac, so `mvn clean test`
+compiles the code and then fails in the test phase as described above.
+Checked with Maven 3.9.9 on JDK 11 and JDK 17, errorprone 2.10.0.
